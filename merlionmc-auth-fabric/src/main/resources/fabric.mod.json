@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "merlionmcauth",
+  "version": "${version}",
+  "name": "MerlionMCAuth",
+  "description": "Login and registration for offline-mode Fabric servers, with MerlionMC dashboard integration. Server-side only: players don't install anything.",
+  "authors": ["MerlionMC"],
+  "contact": { "homepage": "https://merlionmchost.xyz", "sources": "https://github.com/Lester-Leal/MerlionMC-Plugins" },
+  "license": "GPL-3.0-only",
+  "icon": "assets/merlionmcauth/icon.png",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["xyz.merlionmchost.auth.MerlionMCAuthFabric"]
+  },
+  "mixins": ["merlionmcauth.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": { "floodgate": "*" }
+}

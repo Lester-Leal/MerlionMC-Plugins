@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "xyz.merlionmchost.auth.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "CommonListenerAccess",
+    "SourceStackAccess",
+    "LoginMixin",
+    "GameListenerMixin",
+    "ItemPickupMixin",
+    "OrbPickupMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}
