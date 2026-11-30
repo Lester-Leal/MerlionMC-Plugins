@@ -13,7 +13,7 @@ Bedrock players joining through Geyser + Floodgate are already verified by Xbox 
 - One-time codes from the server owner after a password reset, and for players who were here before the plugin
 - Works with the MerlionMC dashboard: see and reset login accounts from the Players tab
 
-Requires Paper 1.20+ (built and tested on 26.3) and Java 25. Bouncy Castle is downloaded by Paper on first start.
+Requires Paper or Purpur 1.21.11 or newer (tested on 1.21.11, 26.2 and 26.3) and Java 21 or newer. Bouncy Castle is downloaded by Paper on first start.
 
 ## Commands
 

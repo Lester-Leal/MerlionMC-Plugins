@@ -52,7 +52,7 @@ import java.util.function.Function;
 @SuppressWarnings({"removal", "deprecation"})
 final class Lockdown {
     /** Cancelled outright for a player who hasn't logged in. */
-    static final List<Class<? extends Event>> LOCKED = List.of(
+    static final List<Class<? extends Event>> LOCKED = withNewer(List.of(
             AsyncPlayerSendSuggestionsEvent.class, PlayerAdvancementCriterionGrantEvent.class, PlayerAttackEntityCooldownResetEvent.class,
             PlayerElytraBoostEvent.class, PlayerJumpEvent.class, PlayerLaunchProjectileEvent.class, PlayerPickupExperienceEvent.class,
             PlayerReadyArrowEvent.class, com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent.class, org.bukkit.event.player.PlayerRecipeBookClickEvent.class, PlayerSetSpawnEvent.class, PlayerStartSpectatingEntityEvent.class,
@@ -62,7 +62,7 @@ final class Lockdown {
             PlayerItemFrameChangeEvent.class, PlayerItemGroupCooldownEvent.class, PlayerLecternPageChangeEvent.class,
             PlayerLoomPatternSelectEvent.class, PlayerNameEntityEvent.class, PlayerOpenSignEvent.class, PlayerPickBlockEvent.class,
             PlayerPickEntityEvent.class, PlayerPurchaseEvent.class, PlayerShieldDisableEvent.class, PlayerSignCommandPreprocessEvent.class,
-            PlayerStonecutterRecipeSelectEvent.class, PlayerSwapWithEquipmentSlotEvent.class, PlayerToggleEntityAgeLockEvent.class,
+            PlayerStonecutterRecipeSelectEvent.class, PlayerSwapWithEquipmentSlotEvent.class,
             PlayerTradeEvent.class, PrePlayerAttackEntityEvent.class, PlayerAnimationEvent.class, PlayerArmorStandManipulateEvent.class,
             PlayerAttemptPickupItemEvent.class, PlayerBedEnterEvent.class, PlayerBedLeaveEvent.class, PlayerBucketEmptyEvent.class,
             PlayerBucketEntityEvent.class, PlayerBucketFillEvent.class, PlayerBucketFishEvent.class, PlayerDropItemEvent.class,
@@ -72,23 +72,52 @@ final class Lockdown {
             PlayerRecipeDiscoverEvent.class, PlayerRiptideEvent.class, PlayerShearEntityEvent.class, PlayerSignOpenEvent.class,
             PlayerSpawnChangeEvent.class, PlayerStatisticIncrementEvent.class, PlayerSwapHandItemsEvent.class,
             PlayerTakeLecternBookEvent.class, PlayerToggleFlightEvent.class, PlayerToggleSneakEvent.class, PlayerToggleSprintEvent.class,
-            PlayerVelocityEvent.class);
+            PlayerVelocityEvent.class),
+            // Newer than Paper 1.21.11, the oldest this jar runs on: locked wherever the server has them.
+            "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent");
 
     /** Handled by their own rules below (subclasses included: PlayerTeleportEvent covers portals and end gateways). */
     static final List<Class<? extends Event>> SPECIAL = List.of(
             PlayerMoveEvent.class, PlayerTeleportEvent.class, PlayerCommandPreprocessEvent.class, AsyncChatEvent.class);
 
     /** Left alone on purpose. */
-    static final Map<Class<?>, String> ALLOWED = Map.of(
+    static final Map<Class<?>, String> ALLOWED = withNewer(Map.of(
             PlayerKickEvent.class, "our own kicks (timeout, wrong passwords) must go through",
             PlayerGameModeChangeEvent.class, "changed by the server or an admin, not by the player",
             PlayerTrackEntityEvent.class, "decides which entities the client is sent; cancelling it hides the world, even after login",
             PlayerNaturallySpawnCreaturesEvent.class, "mob spawning around a player, not something the player does",
             LootableInventoryReplenishEvent.class, "loot chests refilling, not something the player does",
-            PlayerAdvancementCriterionRevokeEvent.class, "taking progress away is an admin action",
             AsyncPlayerChatEvent.class, "deprecated chat event; chat is stopped through AsyncChatEvent, and listening to this switches Paper to its legacy chat path",
             AsyncPlayerChatPreviewEvent.class, "deprecated chat preview; chat itself is stopped through AsyncChatEvent",
-            PlayerChatEvent.class, "deprecated synchronous chat; chat is stopped through AsyncChatEvent");
+            PlayerChatEvent.class, "deprecated synchronous chat; chat is stopped through AsyncChatEvent"),
+            "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent", "taking progress away is an admin action");
+
+    /** An event class by name, or null on a Paper too old to have it. */
+    @SuppressWarnings("unchecked")
+    private static Class<? extends Event> newer(String name) {
+        try {
+            return (Class<? extends Event>) Class.forName(name);
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+    }
+
+    private static List<Class<? extends Event>> withNewer(List<Class<? extends Event>> base, String... names) {
+        List<Class<? extends Event>> all = new java.util.ArrayList<>(base);
+        for (String n : names) {
+            Class<? extends Event> c = newer(n);
+            if (c != null) all.add(c);
+        }
+        return List.copyOf(all);
+    }
+
+    private static Map<Class<?>, String> withNewer(Map<Class<?>, String> base, String name, String why) {
+        Class<? extends Event> c = newer(name);
+        if (c == null) return base;
+        Map<Class<?>, String> all = new java.util.HashMap<>(base);
+        all.put(c, why);
+        return Map.copyOf(all);
+    }
 
     /** The only commands a player can use before logging in (plugin.yml commands and aliases). */
     static final Set<String> AUTH_COMMANDS = Set.of("login", "l", "log", "register", "reg");

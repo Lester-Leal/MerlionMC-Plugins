@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "xyz.merlionmchost"
-version = "0.1.0"
+version = "0.2.0"
 
 repositories {
     mavenCentral()
@@ -13,16 +13,19 @@ repositories {
     maven("https://repo.opencollab.dev/main/") // GeyserMC (Floodgate API)
 }
 
-// The Paper build MerlionMC servers run (checked 2026-11-23). Bump together with the servers.
+// Built against the oldest Paper MerlionMC offers (1.20.1) and for Java 21, so one jar runs on every Paper and Purpur
+// version from 1.20.1 to 26.3 (servers before 1.20.5 run Java 21). Tests use the newest API, which servers run most.
+val paperApiMin = "1.21.11-R0.1-SNAPSHOT"
 val paperApi = "26.3.build.259-stable"
-val minecraft = "26.3"
+val apiVersion = "1.21.11" // plugin.yml api-version: Paper refuses plugins that declare a newer one than the server
+val minecraft = "26.3" // ./gradlew runServer
 // Loaded by Paper's library loader at runtime (plugin.yml "libraries"), so it's compileOnly here.
 val bouncycastle = "1.87"
 // The SQLite driver Paper 26.3 ships (found in its libraries folder); tests use the same one.
 val sqliteJdbc = "3.49.1.0"
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:$paperApi")
+    compileOnly("io.papermc.paper:paper-api:$paperApiMin")
     compileOnly("org.bouncycastle:bcprov-jdk18on:$bouncycastle")
     // The Floodgate MerlionMC servers run (v2.2.5-SNAPSHOT); optional at runtime (softdepend).
     compileOnly("org.geysermc.floodgate:api:2.2.5-SNAPSHOT")
@@ -39,17 +42,17 @@ dependencies {
 }
 
 java {
-    // Paper 26.x runs on Java 25 (MerlionMC uses itzg/minecraft-server:java25).
+    // Built with Java 25 (what the newest servers and tests run), targeting Java 21 bytecode below.
     toolchain.languageVersion = JavaLanguageVersion.of(25)
 }
 
 tasks {
     compileJava {
         options.encoding = "UTF-8"
-        options.release = 25
+        options.release = 21 // runs on Java 21 (Paper 1.20.x servers) and newer
     }
     processResources {
-        val props = mapOf("version" to project.version, "minecraft" to minecraft, "bouncycastle" to bouncycastle)
+        val props = mapOf("version" to project.version, "minecraft" to apiVersion, "bouncycastle" to bouncycastle)
         inputs.properties(props)
         filesMatching("plugin.yml") { expand(props) }
     }
