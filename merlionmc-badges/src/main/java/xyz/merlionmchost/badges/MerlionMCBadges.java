@@ -12,6 +12,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
@@ -96,8 +98,11 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         packs.forget(e.getPlayer());
     }
 
-    /** A link code a verified player typed, waiting for MerlionMC to collect it (/mmbadges claim over RCON). */
-    private record Claim(UUID uuid, String name, String mode, long at) {}
+    /**
+     * A link code a verified player typed, waiting for MerlionMC to collect it (/mmbadges claim over RCON). `conflict`:
+     * a second, different player typed the same code (someone copied it, e.g. from a stream), so it links nobody.
+     */
+    private record Claim(UUID uuid, String name, String mode, long at, boolean conflict) {}
     private static final long CLAIM_MS = 10 * 60_000L;
     private final Map<String, Claim> claims = new ConcurrentHashMap<>();
 
@@ -115,8 +120,12 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         };
         if (mode == null) return msg(sender, Bukkit.getOnlineMode() ? "Couldn't verify your account." : "Log in first (/login), then link. Servers without MerlionMCAuth can't link Java accounts.");
         long now = System.currentTimeMillis();
-        claims.values().removeIf(c -> now - c.at > CLAIM_MS);
-        claims.put(args[1].toUpperCase(java.util.Locale.ROOT), new Claim(p.getUniqueId(), p.getName(), mode, now));
+        String code = args[1].toUpperCase(java.util.Locale.ROOT);
+        // One pending code per player (their newest), and none older than 10 minutes.
+        claims.entrySet().removeIf(e -> now - e.getValue().at > CLAIM_MS || (e.getValue().uuid.equals(p.getUniqueId()) && !e.getKey().equals(code)));
+        Claim before = claims.get(code);
+        boolean conflict = before != null && (before.conflict || !before.uuid.equals(p.getUniqueId()));
+        claims.put(code, new Claim(p.getUniqueId(), p.getName(), mode, now, conflict));
         return msg(sender, "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
     }
 
@@ -128,11 +137,12 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         }
         switch (sub) {
             case "claim" -> {
-                // MerlionMC asking over RCON whether a code was typed here: "ok <uuid> <name> <mode>" or "none". Used once.
-                if (sender instanceof Player) return msg(sender, "This is for MerlionMC itself.");
+                // MerlionMC asking over RCON whether a code was typed here: "ok <uuid> <name> <mode>", "conflict" or "none".
+                // Used once. Console and RCON only: a command block or another plugin must not collect someone's code.
+                if (!(sender instanceof ConsoleCommandSender) && !(sender instanceof RemoteConsoleCommandSender)) return msg(sender, "This is for MerlionMC itself.");
                 Claim c = args.length < 2 ? null : claims.remove(args[1].toUpperCase(java.util.Locale.ROOT));
                 boolean fresh = c != null && System.currentTimeMillis() - c.at <= CLAIM_MS;
-                sender.sendMessage(fresh ? "ok " + c.uuid + " " + c.name + " " + c.mode : "none");
+                sender.sendMessage(!fresh ? "none" : c.conflict ? "conflict" : "ok " + c.uuid + " " + c.name + " " + c.mode);
                 return true;
             }
             case "self" -> {
