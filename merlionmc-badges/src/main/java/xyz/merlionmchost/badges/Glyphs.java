@@ -10,6 +10,8 @@ final class Glyphs {
             "staff", "founding", "early", "creator", "champion", "bughunter", "veteran1y", "veteran6m", "veteran3m",
             "supporter", "upvoter", "booster", "booster3m", "booster6m", "booster1y");
     static final Key FONT = Key.key("merlionmc", "badges");
+    /** The wide STAFF pill shown before staff members' chat messages. */
+    static final String STAFF_PILL = new String(Character.toChars(0xE200));
 
     private Glyphs() {}
 

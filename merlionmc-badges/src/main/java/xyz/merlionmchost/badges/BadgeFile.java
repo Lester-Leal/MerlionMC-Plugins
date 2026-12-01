@@ -5,6 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -18,10 +20,12 @@ import org.bukkit.configuration.file.YamlConfiguration;
 final class BadgeFile {
     private final File file;
     private long loadedAt = -1;
-    private Map<String, String> players = Map.of();
+    // Read from the chat thread too: each refresh swaps in new values whole.
+    private volatile Map<String, String> players = Map.of();
+    private volatile Set<String> staff = Set.of();
     private String packUrl = "";
     private String packSha1 = "";
-    private String salt = "";
+    private volatile String salt = "";
 
     BadgeFile(File file) {
         this.file = file;
@@ -42,6 +46,9 @@ final class BadgeFile {
             }
         }
         players = next;
+        Set<String> nextStaff = new HashSet<>();
+        for (String key : yml.getStringList("staff")) nextStaff.add(key.toLowerCase(Locale.ROOT));
+        staff = nextStaff;
         packUrl = yml.getString("pack.url", "").trim();
         packSha1 = yml.getString("pack.sha1", "").trim().toLowerCase(Locale.ROOT);
         salt = yml.getString("salt", "");
@@ -54,6 +61,15 @@ final class BadgeFile {
 
     String byName(String name) {
         return players.get(hash("name:" + name.toLowerCase(Locale.ROOT)));
+    }
+
+    /** MerlionMC staff (shown with the STAFF pill in chat), listed like players. */
+    boolean staffByUuid(UUID id) {
+        return staff.contains(hash(id.toString()));
+    }
+
+    boolean staffByName(String name) {
+        return staff.contains(hash("name:" + name.toLowerCase(Locale.ROOT)));
     }
 
     /** First 32 hex characters of SHA-256(salt + ":" + key): the same as badgetags.ts in MerlionMC. */

@@ -6,7 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import io.papermc.paper.chat.ChatRenderer;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -89,6 +94,37 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onTeleport(PlayerTeleportEvent e) {
         tags.dismount(e.getPlayer());
+    }
+
+    private static final TextColor STAFF_GREEN = TextColor.color(0x22c08a);
+
+    /**
+     * MerlionMC staff only: the STAFF pill before their chat messages (a green [Staff] for players without the icon pack),
+     * with a hover saying who they are. Wraps the chat format already set, so a server's own chat plugin keeps its layout.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent e) {
+        if (!isStaff(e.getPlayer())) return;
+        ChatRenderer inner = e.renderer();
+        e.renderer((source, name, message, viewer) ->
+                // Siblings under an empty parent: only the pill uses the badge font.
+                Component.text().append(staffTag(viewer)).append(Component.space()).append(inner.render(source, name, message, viewer)).build());
+    }
+
+    /** Holds the Staff badge (and didn't hide their badge), and is verified like any badge holder. */
+    private boolean isStaff(Player p) {
+        return switch (trust.verify(p)) {
+            case BY_UUID -> badges.staffByUuid(p.getUniqueId());
+            case BY_NAME -> badges.staffByName(p.getName());
+            case NO -> false;
+        };
+    }
+
+    private Component staffTag(Audience viewer) {
+        Component hover = Component.text("MerlionMC Staff", STAFF_GREEN).append(Component.newline()).append(Component.text("Official MerlionMC team member", NamedTextColor.GRAY));
+        boolean pill = viewer instanceof Player v && packs.hasLoaded(v);
+        Component tag = pill ? Component.text(Glyphs.STAFF_PILL, NamedTextColor.WHITE).font(Glyphs.FONT) : Component.text("[Staff]", STAFF_GREEN);
+        return tag.hoverEvent(HoverEvent.showText(hover));
     }
 
     @EventHandler

@@ -94,6 +94,33 @@ function png(width, height, pixel) {
 }
 
 const icons = BADGES.map(icon);
+
+// The STAFF pill shown before staff members' chat messages (U+E200): 24x8, drawn at 2x for a crisp 48x16 image.
+// Staff green like the emblem: deep fill, bright rim, light letters in a 3x5 pixel font.
+const LETTERS = {
+  S: ["###", "#..", "###", "..#", "###"],
+  T: ["###", ".#.", ".#.", ".#.", ".#."],
+  A: [".#.", "#.#", "###", "#.#", "#.#"],
+  F: ["###", "#..", "##.", "#..", "#.."],
+};
+function staffPill() {
+  const [, c1, c2, c3] = BADGES.find(([id]) => id === "staff");
+  const L = rgb(c1), M = rgb(c2), D = rgb(c3);
+  const W = 24, H = 8;
+  const px = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => {
+    const corner = (x === 0 || x === W - 1) && (y === 0 || y === H - 1);
+    if (corner) return null;
+    const rim = x === 0 || x === W - 1 || y === 0 || y === H - 1;
+    return rim ? (y === 0 ? L : M) : D;
+  }));
+  let x0 = 3;
+  for (const ch of "STAFF") {
+    LETTERS[ch].forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") px[y + 2][x0 + x] = L; }));
+    x0 += 4;
+  }
+  return { W, H, px };
+}
+const pill = staffPill();
 const chars = BADGES.map((_, i) => String.fromCodePoint(0xe100 + i)).join("");
 
 rmSync(stage, { recursive: true, force: true });
@@ -101,8 +128,12 @@ mkdirSync(join(stage, "assets", "merlionmc", "font"), { recursive: true });
 mkdirSync(join(stage, "assets", "merlionmc", "textures", "font"), { recursive: true });
 // All icons in one strip; the font maps each 16x16 cell to one character.
 writeFileSync(join(stage, "assets", "merlionmc", "textures", "font", "badges.png"), png(16 * icons.length, 16, (x, y) => icons[Math.floor(x / 16)][y][x % 16]));
-// height 8 / ascent 7: the size and baseline of a capital letter, so the icon sits on the name's line.
-writeFileSync(join(stage, "assets", "merlionmc", "font", "badges.json"), JSON.stringify({ providers: [{ type: "bitmap", file: "merlionmc:font/badges.png", height: 8, ascent: 7, chars: [chars] }] }, null, 2));
+writeFileSync(join(stage, "assets", "merlionmc", "textures", "font", "staff.png"), png(pill.W * 2, pill.H * 2, (x, y) => pill.px[Math.floor(y / 2)][Math.floor(x / 2)]));
+// height 8 / ascent 7: the size and baseline of a capital letter, so icons and the pill sit on the text's line.
+writeFileSync(join(stage, "assets", "merlionmc", "font", "badges.json"), JSON.stringify({ providers: [
+  { type: "bitmap", file: "merlionmc:font/badges.png", height: 8, ascent: 7, chars: [chars] },
+  { type: "bitmap", file: "merlionmc:font/staff.png", height: 8, ascent: 7, chars: [""] },
+] }, null, 2));
 // Accepted by every client from 1.19.4 (format 13) up; newer clients read min_format / max_format.
 writeFileSync(join(stage, "pack.mcmeta"), JSON.stringify({ pack: { pack_format: 13, supported_formats: { min_inclusive: 13, max_inclusive: 999 }, min_format: 13, max_format: 999, description: "MerlionMC badges" } }, null, 2));
 // Every icon at 8x size, for reviewing the art.
@@ -141,7 +172,7 @@ function zipFiles(files) {
 
 mkdirSync(out, { recursive: true });
 const zip = join(out, "merlionmc-badges.zip");
-const entries = ["pack.mcmeta", "assets/merlionmc/font/badges.json", "assets/merlionmc/textures/font/badges.png"];
+const entries = ["pack.mcmeta", "assets/merlionmc/font/badges.json", "assets/merlionmc/textures/font/badges.png", "assets/merlionmc/textures/font/staff.png"];
 writeFileSync(zip, zipFiles(entries.map((name) => [name, readFileSync(join(stage, ...name.split("/")))])));
 const sha1 = createHash("sha1").update(readFileSync(zip)).digest("hex");
 writeFileSync(join(here, "pack.sha1"), sha1 + "\n");
