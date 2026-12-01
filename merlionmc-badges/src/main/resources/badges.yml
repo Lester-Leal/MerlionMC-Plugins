@@ -1,0 +1,8 @@
+# Written by MerlionMC each time the server starts: which player shows which badge, and the icon pack.
+# Changes made here by hand are replaced on the next start. The plugin rereads this file every few seconds.
+pack:
+  url: ''
+  sha1: ''
+# Keys: a player's UUID (online-mode servers and Bedrock players), or name:<lower-case name> on offline-mode servers,
+# where the badge only shows after the player logs in with MerlionMCAuth. Values: a badge id.
+players: {}

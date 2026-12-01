@@ -1,0 +1,21 @@
+name: MerlionMCBadges
+version: '${version}'
+main: xyz.merlionmchost.badges.MerlionMCBadges
+api-version: '${minecraft}'
+description: Shows each player's MerlionMC badge as a small icon beside their name.
+author: MerlionMC
+website: https://merlionmchost.xyz
+# MerlionMCAuth: on offline-mode servers a badge only shows once its player has logged in.
+# Floodgate: Bedrock players are verified by Xbox, so their badges show right away.
+softdepend: [MerlionMCAuth, floodgate]
+commands:
+  merlionmc:
+    description: Link this Minecraft account to MerlionMC, to show your badge.
+    usage: /merlionmc link <code>
+  mmbadges:
+    description: MerlionMC badge tags.
+    usage: /mmbadges self | gallery | reload | claim
+permissions:
+  merlionmcbadges.admin:
+    description: Show the icon gallery and reload the badge list.
+    default: op

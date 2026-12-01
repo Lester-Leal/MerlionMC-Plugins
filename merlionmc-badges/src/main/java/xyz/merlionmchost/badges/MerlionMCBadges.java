@@ -1,0 +1,186 @@
+package xyz.merlionmchost.badges;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
+
+/**
+ * MerlionMC badge tags: each verified player's MerlionMC badge as a small icon beside their name. Who has which badge
+ * comes from badges.yml (written by MerlionMC); a check every quarter second keeps every tag and view in step, which
+ * also covers deaths, respawns, world changes, game modes and logins without an event for each.
+ */
+public final class MerlionMCBadges extends JavaPlugin implements Listener {
+    private BadgeFile badges;
+    private Trust trust;
+    private PackSender packs;
+    private Nametags tags;
+    private int tick;
+
+    @Override
+    public void onEnable() {
+        if (!new File(getDataFolder(), "badges.yml").exists()) saveResource("badges.yml", false);
+        badges = new BadgeFile(new File(getDataFolder(), "badges.yml"));
+        badges.refresh();
+        trust = new Trust(getLogger());
+        packs = new PackSender(getLogger());
+        tags = new Nametags(this);
+        // A crash or kill may have left our team behind (it's saved with the world): start clean.
+        tags.clear();
+        Bukkit.getPluginManager().registerEvents(this, this);
+        for (Player p : Bukkit.getOnlinePlayers()) packs.offer(p, badges.packUrl(), badges.packHash());
+        Bukkit.getScheduler().runTaskTimer(this, this::syncAll, 20L, 5L);
+        getLogger().info("MerlionMCBadges " + getDescription().getVersion() + " enabled: " + badges.size() + " players with a badge"
+                + (badges.packHash() == null ? " (no icon pack set, so names show plain)" : ""));
+    }
+
+    @Override
+    public void onDisable() {
+        if (tags != null) tags.clear();
+    }
+
+    private void syncAll() {
+        if (++tick % 20 == 0 && badges.refresh()) getLogger().info("badges.yml changed: " + badges.size() + " players with a badge");
+        for (Player p : Bukkit.getOnlinePlayers()) tags.sync(p, badgeOf(p));
+        tags.views(packs::hasLoaded);
+    }
+
+    /** The badge to show for this player, or null: none listed, or they aren't verified yet. */
+    String badgeOf(Player p) {
+        return switch (trust.verify(p)) {
+            case BY_UUID -> badges.byUuid(p.getUniqueId());
+            case BY_NAME -> badges.byName(p.getName());
+            case NO -> null;
+        };
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent e) {
+        packs.offer(e.getPlayer(), badges.packUrl(), badges.packHash());
+    }
+
+    @EventHandler
+    public void onPack(PlayerResourcePackStatusEvent e) {
+        packs.status(e);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onTeleport(PlayerTeleportEvent e) {
+        tags.dismount(e.getPlayer());
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        tags.remove(e.getPlayer());
+        tags.seeSelf.remove(e.getPlayer().getUniqueId());
+        packs.forget(e.getPlayer());
+    }
+
+    /** A link code a verified player typed, waiting for MerlionMC to collect it (/mmbadges claim over RCON). */
+    private record Claim(UUID uuid, String name, String mode, long at) {}
+    private static final long CLAIM_MS = 10 * 60_000L;
+    private final Map<String, Claim> claims = new ConcurrentHashMap<>();
+
+    /**
+     * /merlionmc link CODE: the code from the MerlionMC dashboard. Only from a verified player: online mode or Bedrock
+     * (linked by UUID everywhere), or logged in with MerlionMCAuth on an offline server (linked by name, on this server only).
+     */
+    private boolean link(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player p)) return msg(sender, "Players only.");
+        if (args.length < 2 || !args[1].matches("[A-Za-z0-9]{6}")) return msg(sender, "Usage: /merlionmc link <code>. Get the code on merlionmchost.xyz: Dashboard > Badges > Link Minecraft account.");
+        String mode = switch (trust.verify(p)) {
+            case BY_UUID -> trust.isBedrock(p) ? "bedrock" : "online";
+            case BY_NAME -> "auth";
+            case NO -> null;
+        };
+        if (mode == null) return msg(sender, Bukkit.getOnlineMode() ? "Couldn't verify your account." : "Log in first (/login), then link. Servers without MerlionMCAuth can't link Java accounts.");
+        long now = System.currentTimeMillis();
+        claims.values().removeIf(c -> now - c.at > CLAIM_MS);
+        claims.put(args[1].toUpperCase(java.util.Locale.ROOT), new Claim(p.getUniqueId(), p.getName(), mode, now));
+        return msg(sender, "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        String sub = args.length == 0 ? "" : args[0].toLowerCase(java.util.Locale.ROOT);
+        if (command.getName().equals("merlionmc")) {
+            return sub.equals("link") ? link(sender, args) : msg(sender, "/merlionmc link <code>: link this Minecraft account to MerlionMC, to show your badge.");
+        }
+        switch (sub) {
+            case "claim" -> {
+                // MerlionMC asking over RCON whether a code was typed here: "ok <uuid> <name> <mode>" or "none". Used once.
+                if (sender instanceof Player) return msg(sender, "This is for MerlionMC itself.");
+                Claim c = args.length < 2 ? null : claims.remove(args[1].toUpperCase(java.util.Locale.ROOT));
+                boolean fresh = c != null && System.currentTimeMillis() - c.at <= CLAIM_MS;
+                sender.sendMessage(fresh ? "ok " + c.uuid + " " + c.name + " " + c.mode : "none");
+                return true;
+            }
+            case "self" -> {
+                if (!(sender instanceof Player p)) return msg(sender, "Players only.");
+                boolean on = tags.seeSelf.add(p.getUniqueId()) || !tags.seeSelf.remove(p.getUniqueId());
+                String badge = badgeOf(p);
+                return msg(sender, (on ? "You now see your own tag (press F5)." : "Your own tag is hidden again.")
+                        + (badge == null ? " You have no badge to show right now." : "")
+                        + (packs.hasLoaded(p) ? "" : " You haven't loaded the icon pack, so you'll see your name without the icon."));
+            }
+            case "gallery" -> {
+                if (!sender.hasPermission("merlionmcbadges.admin")) return msg(sender, "Only operators can do that.");
+                if (!(sender instanceof Player p)) return msg(sender, "Players only.");
+                gallery(p);
+                return msg(sender, "Every badge icon is in front of you for 60 seconds.");
+            }
+            case "reload" -> {
+                if (!sender.hasPermission("merlionmcbadges.admin")) return msg(sender, "Only operators can do that.");
+                badges.refresh();
+                return msg(sender, "Reloaded: " + badges.size() + " players with a badge, " + tags.count() + " tags showing.");
+            }
+            default -> {
+                return msg(sender, "/mmbadges self: see your own badge tag (F5). Operators: /mmbadges gallery, /mmbadges reload.");
+            }
+        }
+    }
+
+    private static boolean msg(CommandSender to, String text) {
+        to.sendMessage(Component.text(text, NamedTextColor.AQUA));
+        return true;
+    }
+
+    /** A row of every badge icon with its id, in front of the player, for reviewing the art. Removed after 60 s. */
+    private void gallery(Player p) {
+        Location eye = p.getEyeLocation();
+        Vector forward = eye.getDirection().setY(0).normalize();
+        Vector right = new Vector(-forward.getZ(), 0, forward.getX());
+        List<TextDisplay> shown = new ArrayList<>();
+        int n = Glyphs.ORDER.size();
+        for (int i = 0; i < n; i++) {
+            String id = Glyphs.ORDER.get(i);
+            Location at = eye.clone().add(forward.clone().multiply(4)).add(right.clone().multiply((i - (n - 1) / 2.0) * 0.9)).add(0, (i % 2) * 0.5, 0);
+            TextDisplay d = p.getWorld().spawn(at, TextDisplay.class);
+            d.setPersistent(false);
+            d.setBillboard(Display.Billboard.CENTER);
+            d.text(Component.text().append(Component.text(Glyphs.of(id), NamedTextColor.WHITE).font(Glyphs.FONT)).append(Component.newline()).append(Component.text(id, NamedTextColor.GRAY)).build());
+            shown.add(d);
+        }
+        Bukkit.getScheduler().runTaskLater(this, () -> shown.forEach(org.bukkit.entity.Entity::remove), 20L * 60);
+    }
+}

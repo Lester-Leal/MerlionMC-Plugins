@@ -1,6 +1,7 @@
 # Every plugin: local test server (worlds, logs, RCON password), build output, Gradle and IDE files.
 */run/
 */build/
+*/pack/build/
 */.gradle/
 .gradle/
 .idea/
