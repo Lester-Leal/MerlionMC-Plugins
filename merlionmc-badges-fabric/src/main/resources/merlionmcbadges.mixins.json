@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "xyz.merlionmchost.badges.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ChatMixin",
+    "PackStatusMixin",
+    "SourceStackAccess"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

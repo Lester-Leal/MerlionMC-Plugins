@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "merlionmcbadges",
+  "version": "${version}",
+  "name": "MerlionMCBadges",
+  "description": "Shows each player's MerlionMC badge as a small icon beside their name, and a STAFF pill in MerlionMC staff members' chat. Server-side only: players don't install anything.",
+  "authors": ["MerlionMC"],
+  "contact": { "homepage": "https://merlionmchost.xyz", "sources": "https://github.com/Lester-Leal/MerlionMC-Plugins" },
+  "license": "GPL-3.0-only",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["xyz.merlionmchost.badges.MerlionMCBadgesFabric"]
+  },
+  "mixins": ["merlionmcbadges.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": { "merlionmcauth": "*", "floodgate": "*" }
+}
