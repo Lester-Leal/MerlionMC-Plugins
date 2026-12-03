@@ -25,6 +25,7 @@ import java.util.UUID;
  * If saved state is already there on join (the server went down while they were held), it's the real state: kept.
  */
 final class Holding {
+    private final Plugin plugin;
     private final NamespacedKey inventory;
     private final NamespacedKey location;
     private final NamespacedKey flight;
@@ -32,6 +33,7 @@ final class Holding {
     static final int BLIND_TICKS = (MerlionMCAuth.LOGIN_SECONDS + 30) * 20; // runs out on its own if anything goes wrong
 
     Holding(Plugin plugin) {
+        this.plugin = plugin;
         inventory = new NamespacedKey(plugin, "held_inventory");
         location = new NamespacedKey(plugin, "held_location");
         flight = new NamespacedKey(plugin, "held_flight");
@@ -57,7 +59,11 @@ final class Holding {
         p.getInventory().clear();
         p.setAllowFlight(true); // standing still in the air must not count as "flying" and kick them
         p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, BLIND_TICKS, 0, false, false, false));
-        if (!p.isDead()) p.teleport(limbo());
+        // One tick later: on join, other plugins (WorldGuard) set the player up after us, and a teleport before that
+        // makes them throw. Nothing is exposed meanwhile: they're locked down and their inventory is already put away.
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (p.isOnline() && isHeld(p) && !p.isDead()) p.teleport(limbo());
+        });
     }
 
     void release(Player p) {
