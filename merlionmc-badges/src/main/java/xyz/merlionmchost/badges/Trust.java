@@ -72,5 +72,13 @@ final class Trust {
         }
     }
 
+    /**
+     * Offline mode with no MerlionMCAuth: no name can be trusted, so a badge can only be shown for one session, after the
+     * player proves who they are with a dashboard code (only someone signed in to that MerlionMC account has it).
+     */
+    boolean sessionOnly() {
+        return !Bukkit.getOnlineMode() && auth == null;
+    }
+
     enum Verified { NO, BY_UUID, BY_NAME }
 }

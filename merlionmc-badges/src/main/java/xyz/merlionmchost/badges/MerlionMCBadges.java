@@ -77,7 +77,7 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         return switch (trust.verify(p)) {
             case BY_UUID -> badges.byUuid(p.getUniqueId());
             case BY_NAME -> badges.byName(p.getName());
-            case NO -> null;
+            case NO -> { Session s = session(p); yield s == null ? null : s.badge; }
         };
     }
 
@@ -116,7 +116,7 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         return switch (trust.verify(p)) {
             case BY_UUID -> badges.staffByUuid(p.getUniqueId());
             case BY_NAME -> badges.staffByName(p.getName());
-            case NO -> false;
+            case NO -> { Session s = session(p); yield s != null && s.staff; }
         };
     }
 
@@ -132,13 +132,30 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         tags.remove(e.getPlayer());
         tags.seeSelf.remove(e.getPlayer().getUniqueId());
         packs.forget(e.getPlayer());
+        sessions.remove(e.getPlayer().getUniqueId());
+        sessionPending.remove(e.getPlayer().getUniqueId());
     }
 
     /**
      * A link code a verified player typed, waiting for MerlionMC to collect it (/mmbadges claim over RCON). `conflict`:
      * a second, different player typed the same code (someone copied it, e.g. from a stream), so it links nobody.
      */
-    private record Claim(UUID uuid, String name, String mode, long at, boolean conflict) {}
+    private record Claim(UUID uuid, String name, String mode, long at, boolean conflict, int entity) {}
+
+    /**
+     * A badge shown for one session only (offline mode without MerlionMCAuth, where names can't be trusted): granted by
+     * MerlionMC after the player proved who they are with a dashboard code, tied to that login (entity ids change every
+     * join), never saved, and gone when they leave. Someone joining later under the same name gets nothing.
+     */
+    private record Session(String badge, boolean staff, int entity) {}
+    private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    /** Session codes MerlionMC collected and may now grant: player -> the login (entity id) that typed the code. */
+    private final Map<UUID, Integer> sessionPending = new ConcurrentHashMap<>();
+
+    private Session session(Player p) {
+        Session s = sessions.get(p.getUniqueId());
+        return s != null && s.entity == p.getEntityId() ? s : null;
+    }
     private static final long CLAIM_MS = 10 * 60_000L;
     private final Map<String, Claim> claims = new ConcurrentHashMap<>();
 
@@ -152,7 +169,7 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         String mode = switch (trust.verify(p)) {
             case BY_UUID -> trust.isBedrock(p) ? "bedrock" : "online";
             case BY_NAME -> "auth";
-            case NO -> null;
+            case NO -> trust.sessionOnly() ? "session" : null;
         };
         if (mode == null) return msg(sender, Bukkit.getOnlineMode() ? "Couldn't verify your account." : "Log in first (/login), then link. Servers without MerlionMCAuth can't link Java accounts.");
         long now = System.currentTimeMillis();
@@ -161,8 +178,10 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         claims.entrySet().removeIf(e -> now - e.getValue().at > CLAIM_MS || (e.getValue().uuid.equals(p.getUniqueId()) && !e.getKey().equals(code)));
         Claim before = claims.get(code);
         boolean conflict = before != null && (before.conflict || !before.uuid.equals(p.getUniqueId()));
-        claims.put(code, new Claim(p.getUniqueId(), p.getName(), mode, now, conflict));
-        return msg(sender, "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
+        claims.put(code, new Claim(p.getUniqueId(), p.getName(), mode, now, conflict, p.getEntityId()));
+        return msg(sender, mode.equals("session")
+                ? "Got it. Now click \"I typed it\" on the MerlionMC dashboard. This server can't verify names, so your badge shows here until you leave."
+                : "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
     }
 
     @Override
@@ -178,7 +197,23 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
                 if (!(sender instanceof ConsoleCommandSender) && !(sender instanceof RemoteConsoleCommandSender)) return msg(sender, "This is for MerlionMC itself.");
                 Claim c = args.length < 2 ? null : claims.remove(args[1].toUpperCase(java.util.Locale.ROOT));
                 boolean fresh = c != null && System.currentTimeMillis() - c.at <= CLAIM_MS;
+                if (fresh && !c.conflict && c.mode.equals("session")) sessionPending.put(c.uuid, c.entity);
                 sender.sendMessage(!fresh ? "none" : c.conflict ? "conflict" : "ok " + c.uuid + " " + c.name + " " + c.mode);
+                return true;
+            }
+            case "session" -> {
+                // MerlionMC granting a one-session badge after a "session" claim: /mmbadges session <uuid> <badge> <staff 0|1>.
+                // Answers "ok", or "gone" when that login left (a rejoin under the name is a different login).
+                if (!(sender instanceof ConsoleCommandSender) && !(sender instanceof RemoteConsoleCommandSender)) return msg(sender, "This is for MerlionMC itself.");
+                if (args.length < 4 || Glyphs.of(args[2]) == null) { sender.sendMessage("bad"); return true; }
+                UUID id;
+                try { id = UUID.fromString(args[1]); } catch (IllegalArgumentException e) { sender.sendMessage("bad"); return true; }
+                Integer entity = sessionPending.remove(id);
+                Player p = Bukkit.getPlayer(id);
+                if (entity == null || p == null || p.getEntityId() != entity) { sender.sendMessage("gone"); return true; }
+                sessions.put(id, new Session(args[2], args[3].equals("1"), entity));
+                msg(p, "Your MerlionMC badge shows on this server until you leave.");
+                sender.sendMessage("ok");
                 return true;
             }
             case "self" -> {

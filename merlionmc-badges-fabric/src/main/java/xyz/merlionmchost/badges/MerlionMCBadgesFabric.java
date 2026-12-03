@@ -59,7 +59,16 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
     private final Set<UUID> packLoaded = ConcurrentHashMap.newKeySet();
     /** What each viewer was sent: holder -> badge. */
     private final Map<UUID, Map<UUID, String>> sent = new HashMap<>();
-    private record Claim(UUID uuid, String name, String mode, long at, boolean conflict) {}
+    private record Claim(UUID uuid, String name, String mode, long at, boolean conflict, int entity) {}
+    /**
+     * A badge shown for one session only (offline mode without MerlionMCAuth, where names can't be trusted): granted by
+     * MerlionMC after the player proved who they are with a dashboard code, tied to that login (entity ids change every
+     * join), never saved, and gone when they leave. Someone joining later under the same name gets nothing.
+     */
+    private record Session(String badge, boolean staff, int entity) {}
+    private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
+    /** Session codes MerlionMC collected and may now grant: player -> the login (entity id) that typed the code. */
+    private final Map<UUID, Integer> sessionPending = new ConcurrentHashMap<>();
     private final Map<String, Claim> claims = new ConcurrentHashMap<>();
     private Method authLocked; // MerlionMCAuthFabric.locked(ServerPlayer): true until the player logs in
     private Object floodgate;
@@ -92,6 +101,8 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
                     .then(literal("link").then(argument("code", StringArgumentType.word()).executes(c -> link(c.getSource(), StringArgumentType.getString(c, "code"))))));
             dispatcher.register(literal("mmbadges")
                     .then(literal("claim").then(argument("code", StringArgumentType.word()).executes(c -> claim(c.getSource(), StringArgumentType.getString(c, "code")))))
+                    .then(literal("session").then(argument("uuid", StringArgumentType.word()).then(argument("badge", StringArgumentType.word()).then(argument("staff", StringArgumentType.word())
+                            .executes(c -> grantSession(c.getSource(), StringArgumentType.getString(c, "uuid"), StringArgumentType.getString(c, "badge"), StringArgumentType.getString(c, "staff")))))))
                     .then(literal("reload").requires(MerlionMCBadgesFabric::consoleOrRcon).executes(c -> {
                         badges.refresh();
                         c.getSource().sendSuccess(() -> Component.literal("Reloaded: " + badges.size() + " players with a badge."), false);
@@ -105,6 +116,8 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> {
             packLoaded.remove(handler.player.getUUID());
             sent.remove(handler.player.getUUID());
+            sessions.remove(handler.player.getUUID());
+            sessionPending.remove(handler.player.getUUID());
         });
         ServerTickEvents.END_SERVER_TICK.register(s -> {
             server = s;
@@ -141,14 +154,32 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
         }
     }
 
+    /** Offline mode with no MerlionMCAuth: no name can be trusted, so badges only show for one proven session. */
+    private boolean sessionOnly() {
+        return server != null && !server.usesAuthentication() && authLocked == null;
+    }
+
+    private Session session(ServerPlayer p) {
+        Session s = sessions.get(p.getUUID());
+        return s != null && s.entity == p.getId() ? s : null;
+    }
+
     private String badgeOf(ServerPlayer p) {
         String m = mode(p);
-        return m == null ? null : m.equals("auth") ? badges.byName(name(p)) : badges.byUuid(p.getUUID());
+        if (m == null) {
+            Session s = session(p);
+            return s == null ? null : s.badge;
+        }
+        return m.equals("auth") ? badges.byName(name(p)) : badges.byUuid(p.getUUID());
     }
 
     private boolean isStaff(ServerPlayer p) {
         String m = mode(p);
-        return m != null && (m.equals("auth") ? badges.staffByName(name(p)) : badges.staffByUuid(p.getUUID()));
+        if (m == null) {
+            Session s = session(p);
+            return s != null && s.staff;
+        }
+        return m.equals("auth") ? badges.staffByName(name(p)) : badges.staffByUuid(p.getUUID());
     }
 
     // ---- The icon pack ----
@@ -234,6 +265,7 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
         if (p == null) return reply(source, "Players only.");
         if (!raw.matches("[A-Za-z0-9]{6}")) return reply(source, "Usage: /merlionmc link <code>. Get the code on merlionmchost.xyz: Dashboard > Badges > Link Minecraft account.");
         String mode = mode(p);
+        if (mode == null && sessionOnly()) mode = "session";
         if (mode == null) return reply(source, "Log in first (/login), then link. Servers without MerlionMCAuth can't link Java accounts.");
         long now = System.currentTimeMillis();
         String code = raw.toUpperCase(Locale.ROOT);
@@ -241,8 +273,10 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
         claims.entrySet().removeIf(e -> now - e.getValue().at > CLAIM_MS || (e.getValue().uuid.equals(p.getUUID()) && !e.getKey().equals(code)));
         Claim before = claims.get(code);
         boolean conflict = before != null && (before.conflict || !before.uuid.equals(p.getUUID()));
-        claims.put(code, new Claim(p.getUUID(), name(p), mode, now, conflict));
-        return reply(source, "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
+        claims.put(code, new Claim(p.getUUID(), name(p), mode, now, conflict, p.getId()));
+        return reply(source, mode.equals("session")
+                ? "Got it. Now click \"I typed it\" on the MerlionMC dashboard. This server can't verify names, so your badge shows here until you leave."
+                : "Got it. Now click \"I typed it\" on the MerlionMC dashboard to finish linking.");
     }
 
     /** MerlionMC asking over RCON whether a code was typed here: "ok <uuid> <name> <mode>", "conflict" or "none". Used once. */
@@ -250,8 +284,34 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
         if (!consoleOrRcon(source)) return reply(source, "This is for MerlionMC itself.");
         Claim c = claims.remove(code.toUpperCase(Locale.ROOT));
         boolean fresh = c != null && System.currentTimeMillis() - c.at <= CLAIM_MS;
+        if (fresh && !c.conflict && c.mode.equals("session")) sessionPending.put(c.uuid, c.entity);
         String out = !fresh ? "none" : c.conflict ? "conflict" : "ok " + c.uuid + " " + c.name + " " + c.mode;
         source.sendSuccess(() -> Component.literal(out), false);
+        return 1;
+    }
+
+    /**
+     * MerlionMC granting a one-session badge after a "session" claim. Answers "ok", or "gone" when that login left (a
+     * rejoin under the name is a different login), or "bad".
+     */
+    private int grantSession(CommandSourceStack source, String uuid, String badge, String staff) {
+        if (!consoleOrRcon(source)) return reply(source, "This is for MerlionMC itself.");
+        String out;
+        UUID id = null;
+        try { id = UUID.fromString(uuid); } catch (IllegalArgumentException e) { /* bad */ }
+        if (id == null || Glyphs.of(badge) == null) out = "bad";
+        else {
+            Integer entity = sessionPending.remove(id);
+            ServerPlayer p = server == null ? null : server.getPlayerList().getPlayer(id);
+            if (entity == null || p == null || p.getId() != entity) out = "gone";
+            else {
+                sessions.put(id, new Session(badge, staff.equals("1"), entity));
+                p.sendSystemMessage(Component.literal("Your MerlionMC badge shows on this server until you leave.").withColor(0x55FFFF));
+                out = "ok";
+            }
+        }
+        String reply = out;
+        source.sendSuccess(() -> Component.literal(reply), false);
         return 1;
     }
 
