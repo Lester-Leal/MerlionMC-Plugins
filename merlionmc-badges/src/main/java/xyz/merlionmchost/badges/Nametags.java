@@ -26,7 +26,8 @@ import org.joml.Vector3f;
  * The tag above a badge holder's head: "[icon] Name" in place of the game's own nametag. It's two text displays riding
  * the player: one with the icon, shown to players who loaded the icon pack, and one with the plain name for everyone
  * else, so nobody sees an empty box. The game's nametag is hidden through a scoreboard team. The holder never sees
- * their own tag (like the game's nametag), unless they turn it on with /mmbadges self.
+ * their own tag (like the game's nametag), unless they turn it on with /mmbadges self. Where TAB manages nametags, TAB is
+ * asked to hide the game's nametag instead (TabHook), since its own teams would override ours.
  */
 final class Nametags {
     static final String TEAM = "mm_badges";
@@ -40,10 +41,14 @@ final class Nametags {
     private final Map<UUID, Tag> tags = new HashMap<>();
     private final Set<UUID> warnedTeam = ConcurrentHashMap.newKeySet();
     final Set<UUID> seeSelf = ConcurrentHashMap.newKeySet();
+    private final TabHook tab;
+    /** Players whose game nametag we asked TAB to hide, so only those are shown again. */
+    private final Set<UUID> tabHidden = ConcurrentHashMap.newKeySet();
 
     Nametags(Plugin plugin) {
         this.plugin = plugin;
         this.log = plugin.getLogger();
+        this.tab = TabHook.find(log);
     }
 
     private Team team() {
@@ -58,6 +63,18 @@ final class Nametags {
 
     /** Whether the game's nametag can be hidden: the player isn't in another plugin's team (joining ours would move them). */
     private boolean claimNametag(Player p) {
+        if (tab != null) {
+            switch (tab.set(p, true)) {
+                case HIDDEN -> {
+                    tabHidden.add(p.getUniqueId());
+                    return true;
+                }
+                case NOT_READY -> {
+                    return false; // TAB loads the player in a moment; the next check tries again
+                }
+                case NOT_MANAGED -> {} // TAB's nametags are off: our own team below works
+            }
+        }
         Team current = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(p.getName());
         if (current != null && !current.getName().equals(TEAM)) {
             if (warnedTeam.add(p.getUniqueId()))
@@ -142,6 +159,7 @@ final class Nametags {
     }
 
     void remove(Player p) {
+        if (tab != null && tabHidden.remove(p.getUniqueId())) tab.set(p, false);
         Tag tag = tags.remove(p.getUniqueId());
         if (tag != null) {
             tag.icon.remove();
@@ -153,6 +171,13 @@ final class Nametags {
 
     /** Everything off: tags removed and the team gone, so no nametag stays hidden after the plugin stops. */
     void clear() {
+        if (tab != null) {
+            for (UUID id : tabHidden) {
+                Player p = Bukkit.getPlayer(id);
+                if (p != null) tab.set(p, false);
+            }
+            tabHidden.clear();
+        }
         for (Tag tag : tags.values()) {
             tag.icon.remove();
             tag.plain.remove();

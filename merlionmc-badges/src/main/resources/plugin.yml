@@ -7,7 +7,8 @@ author: MerlionMC
 website: https://merlionmchost.xyz
 # MerlionMCAuth: on offline-mode servers a badge only shows once its player has logged in.
 # Floodgate: Bedrock players are verified by Xbox, so their badges show right away.
-softdepend: [MerlionMCAuth, floodgate]
+# TAB: when it manages nametags, it is asked to hide the game's nametag under badge tags.
+softdepend: [MerlionMCAuth, floodgate, TAB]
 commands:
   merlionmc:
     description: Link this Minecraft account to MerlionMC, to show your badge.
