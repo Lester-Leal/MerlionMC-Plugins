@@ -33,6 +33,7 @@ final class BadgeFile {
     private volatile String salt = "";
     private volatile String packUrl = "";
     private volatile String packSha1 = "";
+    private volatile boolean packRequired;
 
     BadgeFile(Path file) {
         this.file = file;
@@ -53,6 +54,7 @@ final class BadgeFile {
         Map<String, String> nextPlayers = new HashMap<>();
         Set<String> nextStaff = new HashSet<>();
         String section = "", nextSalt = "", url = "", sha1 = "";
+        boolean required = false;
         for (String line : lines) {
             if (line.isBlank() || line.trim().startsWith("#")) continue;
             Matcher item = ITEM.matcher(line);
@@ -72,6 +74,7 @@ final class BadgeFile {
                 case "pack" -> {
                     if (key.equals("url")) url = value;
                     if (key.equals("sha1")) sha1 = value.toLowerCase(Locale.ROOT);
+                    if (key.equals("required")) required = value.equals("true");
                 }
                 case "players" -> {
                     if (Glyphs.of(value) != null) nextPlayers.put(key.toLowerCase(Locale.ROOT), value);
@@ -84,6 +87,7 @@ final class BadgeFile {
         salt = nextSalt;
         packUrl = url;
         packSha1 = sha1;
+        packRequired = required;
         return true;
     }
 
@@ -113,6 +117,11 @@ final class BadgeFile {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e); // every Java has SHA-256
         }
+    }
+
+    /** The owner's switch: players who decline the icon pack can't join. */
+    boolean packRequired() {
+        return packRequired;
     }
 
     String packUrl() {

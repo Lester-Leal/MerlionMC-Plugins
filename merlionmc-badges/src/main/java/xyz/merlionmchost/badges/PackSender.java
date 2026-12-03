@@ -18,7 +18,9 @@ import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 final class PackSender {
     /** Our pack's id, the same everywhere, so clients cache it once. */
     static final UUID PACK_ID = UUID.nameUUIDFromBytes("merlionmc:badges".getBytes(StandardCharsets.UTF_8));
-    private static final String PROMPT = "Tiny pack with MerlionMC badge icons (shown beside player names).";
+    // Shown under "This server recommends (or requires) a custom resource pack" in the player's game.
+    private static final String ASK = "Show MerlionMC badges beside player names? It's a tiny one-time download (a few KB).";
+    private static final String REQUIRED = "This server shows MerlionMC badges beside player names. The pack is tiny (a few KB) and downloads once.";
 
     private final Logger log;
     private final Method addPack; // Player#addResourcePack(UUID, String, byte[], String, boolean): 1.20.3+
@@ -45,13 +47,14 @@ final class PackSender {
         return loaded.contains(p.getUniqueId());
     }
 
-    void offer(Player p, String url, byte[] hash) {
+    /** `required`: the owner's switch (badges.yml pack.required): players who decline can't join. */
+    void offer(Player p, String url, byte[] hash, boolean required) {
         if (url.isEmpty() || hash == null) return;
         try {
             if (addPack != null) {
-                addPack.invoke(p, PACK_ID, url, hash, PROMPT, false);
+                addPack.invoke(p, PACK_ID, url, hash, required ? REQUIRED : ASK, required);
             } else if (Bukkit.getResourcePack().isEmpty()) {
-                p.setResourcePack(url, hash);
+                p.setResourcePack(url, hash, required ? REQUIRED : ASK, required);
             } else {
                 if (!warnedOld) log.info("This version can only send one resource pack and the server already has one: badge icons stay off, names show plain");
                 warnedOld = true;

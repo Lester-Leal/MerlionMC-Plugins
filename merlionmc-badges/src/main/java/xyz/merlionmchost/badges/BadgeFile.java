@@ -26,6 +26,7 @@ final class BadgeFile {
     private String packUrl = "";
     private String packSha1 = "";
     private volatile String salt = "";
+    private volatile boolean packRequired;
 
     BadgeFile(File file) {
         this.file = file;
@@ -52,6 +53,7 @@ final class BadgeFile {
         packUrl = yml.getString("pack.url", "").trim();
         packSha1 = yml.getString("pack.sha1", "").trim().toLowerCase(Locale.ROOT);
         salt = yml.getString("salt", "");
+        packRequired = yml.getBoolean("pack.required", false);
         return true;
     }
 
@@ -82,6 +84,10 @@ final class BadgeFile {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e); // every Java has SHA-256
         }
+    }
+
+    boolean packRequired() {
+        return packRequired;
     }
 
     String packUrl() {

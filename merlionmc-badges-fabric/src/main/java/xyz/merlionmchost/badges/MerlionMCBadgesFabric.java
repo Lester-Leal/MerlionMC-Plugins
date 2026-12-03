@@ -47,7 +47,9 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
     static final Logger LOG = LoggerFactory.getLogger("MerlionMCBadges");
     /** Our pack's id, the same as the Paper plugin's, so clients cache it once. */
     static final UUID PACK_ID = UUID.nameUUIDFromBytes("merlionmc:badges".getBytes(StandardCharsets.UTF_8));
-    private static final String PROMPT = "Tiny pack with MerlionMC badge icons (shown beside player names).";
+    // Shown under "This server recommends (or requires) a custom resource pack" in the player's game.
+    private static final String ASK = "Show MerlionMC badges beside player names? It's a tiny one-time download (a few KB).";
+    private static final String REQUIRED = "This server shows MerlionMC badges beside player names. The pack is tiny (a few KB) and downloads once.";
     private static final int STAFF_GREEN = 0x22c08a;
     private static final long CLAIM_MS = 10 * 60_000L;
 
@@ -154,7 +156,8 @@ public final class MerlionMCBadgesFabric implements ModInitializer {
     private void offerPack(ServerPlayer p) {
         String sha1 = badges.packSha1();
         if (badges.packUrl().isEmpty() || sha1 == null) return;
-        p.connection.send(new ClientboundResourcePackPushPacket(PACK_ID, badges.packUrl(), sha1, false, Optional.of(Component.literal(PROMPT))));
+        boolean required = badges.packRequired();
+        p.connection.send(new ClientboundResourcePackPushPacket(PACK_ID, badges.packUrl(), sha1, required, Optional.of(Component.literal(required ? REQUIRED : ASK))));
     }
 
     /** From PackStatusMixin: remembers who loaded our pack. */

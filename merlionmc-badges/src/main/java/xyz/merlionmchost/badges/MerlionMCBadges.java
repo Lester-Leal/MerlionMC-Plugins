@@ -55,7 +55,7 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
         // A crash or kill may have left our team behind (it's saved with the world): start clean.
         tags.clear();
         Bukkit.getPluginManager().registerEvents(this, this);
-        for (Player p : Bukkit.getOnlinePlayers()) packs.offer(p, badges.packUrl(), badges.packHash());
+        for (Player p : Bukkit.getOnlinePlayers()) packs.offer(p, badges.packUrl(), badges.packHash(), badges.packRequired());
         Bukkit.getScheduler().runTaskTimer(this, this::syncAll, 20L, 5L);
         getLogger().info("MerlionMCBadges " + getDescription().getVersion() + " enabled: " + badges.size() + " players with a badge"
                 + (badges.packHash() == null ? " (no icon pack set, so names show plain)" : ""));
@@ -83,7 +83,7 @@ public final class MerlionMCBadges extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
-        packs.offer(e.getPlayer(), badges.packUrl(), badges.packHash());
+        packs.offer(e.getPlayer(), badges.packUrl(), badges.packHash(), badges.packRequired());
     }
 
     @EventHandler
